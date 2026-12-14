@@ -3,13 +3,30 @@
 Мобільний Android-застосунок у сфері освіти для планування навчальних завдань, дедлайнів та взаємодії з AI-асистентом.
 
 ## Основна ідея
-Застосунок допомагає студентам керувати навчальним навантаженням: користувач створює список лабораторних і контрольних робіт, відстежує дедлайни та використовує вбудований AI-чат («Chat with Gemini») для швидкого отримання підказок, структурування завдань і підготовки до занять.
+Застосунок допомагає студентам керувати навчальним навантаженням: користувач вводить навчальні запити у вбудованому AI-чаті («Chat with Gemini»), обирає режим деталізації відповіді («Коротко» або «Детально») та отримує структурований план підготовки до занять і лабораторних робіт.
 
 ## Архітектура та стек технологій
-- **Mobile:** Android (Kotlin, MVVM, Retrofit, Room)
-- **Backend:** Python, FastAPI, Pydantic
-- **AI Component:** LLM API (Gemini)
-- **UI/UX Прототип:** [Figma Design](https://www.figma.com/design/33aBDE4sThkbyNqK9Qy2Tq/Mobile-App-Development--StudentTasker-?node-id=0-1&t=hGkDiQXlTBQKEBKA-1)
+- Mobile: Android (Kotlin, Jetpack Compose, Retrofit 2)
+- Backend: Python, FastAPI, Pydantic, Uvicorn
+- AI Component: Google Gemini API (gemini-3.5-flash-lite через google-genai)
+- Knowledge Base: документація проєкту в директорії docs/ та правила агента в ai-instructions.md
+
+## Запуск і перевірка проєкту
+
+### 1. Запуск Backend
+У директорії backend/ виконати команду:
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+Перевірка стану сервера: відкрити http://127.0.0.1:8000/health або документацію Swagger UI за адресою http://127.0.0.1:8000/docs.
+
+### 2. Налаштування з'єднання з Android-емулятором
+Виконати проброс порту в терміналі:
+    adb reverse tcp:8000 tcp:8000
+
+### 3. Запуск Mobile Client
+Відкрити директорію mobile/ в Android Studio та запустити конфігурацію app на Android-емуляторі.
 
 ## Статус проєкту
 - [x] Лабораторна робота №1: Налаштування середовища, вибір індустрії, концепція, діаграма архітектури та ініціалізація репозиторію.
+- [x] Лабораторна робота №2: Реалізація наскрізного MVP «Chat with Gemini» (Backend FastAPI + Mobile Kotlin/Compose + Gemini API).
+- [x] Лабораторна робота №3: Створення Knowledge Base (docs/), правил ai-instructions.md та додавання вибору режиму відповіді («Коротко» / «Детально»).
