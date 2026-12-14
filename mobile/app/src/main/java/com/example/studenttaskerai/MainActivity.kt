@@ -3,6 +3,7 @@ package com.example.studenttaskerai
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,7 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -21,6 +24,9 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class AskRequest(
     val prompt: String,
@@ -68,14 +74,27 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ChatWithGeminiScreen() {
+    val context = LocalContext.current
+    val dao = remember { AppDatabase.getInstance(context).historyDao() }
+    val historyList by dao.getAllHistory().collectAsState(initial = emptyList())
+
     var promptText by remember { mutableStateOf("") }
     var selectedMode by remember { mutableStateOf("detailed") }
     var isLoading by remember { mutableStateOf(false) }
     var responseData by remember { mutableStateOf<AskResponse?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    var selectedRecordForDetails by remember { mutableStateOf<HistoryEntity?>(null) }
+    var recordToDelete by remember { mutableStateOf<HistoryEntity?>(null) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+
+    fun buildSummary(text: String, maxLen: Int): String {
+        val clean = text.trim().replace("\n", " ")
+        return if (clean.length <= maxLen) clean else clean.take(maxLen) + "..."
+    }
 
     fun sendRequest() {
         val trimmed = promptText.trim()
@@ -93,6 +112,22 @@ fun ChatWithGeminiScreen() {
                     AskRequest(prompt = trimmed, mode = selectedMode)
                 )
                 responseData = res
+
+                val actualMode = res.mode ?: selectedMode
+                val nowFormatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                    .format(Date())
+
+                dao.insertRecord(
+                    HistoryEntity(
+                        createdAt = nowFormatted,
+                        mode = actualMode,
+                        inputSummary = buildSummary(trimmed, 60),
+                        fullPrompt = trimmed,
+                        resultSummary = buildSummary(res.answer, 95),
+                        fullAnswer = res.answer,
+                        status = "готово"
+                    )
+                )
             } catch (e: IOException) {
                 errorMessage = "Сервер недоступний. Перевірте, чи запущений backend."
                 responseData = null
@@ -215,5 +250,216 @@ fun ChatWithGeminiScreen() {
                 }
             }
         }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 6.dp),
+            color = Color(0xFF2A323D)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Історія запитів (${historyList.size})",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            if (historyList.isNotEmpty()) {
+                TextButton(onClick = { showClearAllDialog = true }) {
+                    Text("Очистити все", color = Color(0xFFFF8A80))
+                }
+            }
+        }
+
+        if (historyList.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E242B))
+            ) {
+                Text(
+                    text = "Історія запитів порожня. Надішліть перший запит, щоб зберегти результат локально.",
+                    modifier = Modifier.padding(16.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFFB0BEC5)
+                )
+            }
+        } else {
+            historyList.forEach { item ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedRecordForDetails = item },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E242B))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${item.id} • ${item.createdAt} • ${item.status}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF29B6F6),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            TextButton(
+                                onClick = { recordToDelete = item },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = "Видалити",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFF8A80)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Запит: ${item.inputSummary}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = item.resultSummary,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color(0xFFB0BEC5)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Натисніть, щоб відкрити деталі",
+                            fontSize = 11.sp,
+                            color = Color(0xFF29B6F6)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    selectedRecordForDetails?.let { record ->
+        val modeLabel = if (record.mode == "short") "Коротко" else "Детально"
+        AlertDialog(
+            onDismissRequest = { selectedRecordForDetails = null },
+            containerColor = Color(0xFF1E242B),
+            title = {
+                Text(
+                    text = "Запис #${record.id} (${record.status})",
+                    color = Color.White
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Час: ${record.createdAt} • Режим: $modeLabel",
+                        fontSize = 12.sp,
+                        color = Color(0xFF29B6F6)
+                    )
+                    Text(
+                        text = "Запит:",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = record.fullPrompt,
+                        fontSize = 14.sp,
+                        color = Color(0xFFE0E0E0)
+                    )
+                    HorizontalDivider(color = Color(0xFF2A323D))
+                    Text(
+                        text = "Відповідь AI:",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = record.fullAnswer,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = Color(0xFFE0E0E0)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedRecordForDetails = null }) {
+                    Text("Закрити", color = Color(0xFF29B6F6))
+                }
+            }
+        )
+    }
+
+    recordToDelete?.let { record ->
+        AlertDialog(
+            onDismissRequest = { recordToDelete = null },
+            containerColor = Color(0xFF1E242B),
+            title = { Text("Підтвердження видалення", color = Color.White) },
+            text = {
+                Text(
+                    text = "Видалити запис #${record.id} з локальної історії?",
+                    color = Color(0xFFE0E0E0)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val idToRemove = record.id
+                        recordToDelete = null
+                        coroutineScope.launch {
+                            dao.deleteById(idToRemove)
+                        }
+                    }
+                ) {
+                    Text("Видалити", color = Color(0xFFFF8A80))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { recordToDelete = null }) {
+                    Text("Скасувати", color = Color(0xFF29B6F6))
+                }
+            }
+        )
+    }
+
+    if (showClearAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            containerColor = Color(0xFF1E242B),
+            title = { Text("Очистити всю історію?", color = Color.White) },
+            text = {
+                Text(
+                    text = "Усі збережені записи будуть видалені з локальної бази даних пристрою.",
+                    color = Color(0xFFE0E0E0)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearAllDialog = false
+                        coroutineScope.launch {
+                            dao.clearAll()
+                        }
+                    }
+                ) {
+                    Text("Очистити", color = Color(0xFFFF8A80))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllDialog = false }) {
+                    Text("Скасувати", color = Color(0xFF29B6F6))
+                }
+            }
+        )
     }
 }
