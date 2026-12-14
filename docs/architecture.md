@@ -14,3 +14,10 @@
 
 ## Потік даних (Data Flow)
 Користувач (ввід тексту + вибір режиму) -> Jetpack Compose UI (валідація) -> Retrofit POST /ask-gemini (JSON) -> FastAPI + Pydantic -> Google Gemini API -> FastAPI (формування JSON з часом обробки) -> Retrofit (парсинг AskResponse) -> Відображення картки відповіді в UI.
+## Локальне сховище даних (Room Database)
+- **Шар даних (`HistoryDatabase.kt`):** відокремлений від UI-компонентів Compose.
+- **Компоненти:**
+  - `HistoryEntity` — таблиця `request_history` у локальній базі `student_tasker_history.db`.
+  - `HistoryDao` — інтерфейс доступу до даних (`getAllHistory(): Flow<List<HistoryEntity>>`, `insertRecord()`, `deleteById()`, `clearAll()`).
+  - `AppDatabase` — Singleton-екземпляр `RoomDatabase`.
+- **Потік даних:** після успішної відповіді `POST /ask-gemini` клієнт формує скорочення (`inputSummary`, `resultSummary`) та зберігає запис зі статусом `"готово"`. Дані автоматично оновлюються в інтерфейсі через реактивний потік `Flow` + `collectAsState()`.
