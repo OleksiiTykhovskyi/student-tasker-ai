@@ -1,55 +1,64 @@
 import os
 import time
+from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from google import genai
 
-load_dotenv(override=True)
-API_KEY = os.getenv("GEMINI_API_KEY")
+load_dotenv()
 
-app = FastAPI(title="StudentTasker AI Backend")
+app = FastAPI(title="StudentTasker AI API", version="1.1.0")
 
 class AskRequest(BaseModel):
     prompt: str = Field(..., min_length=2, max_length=1000)
+    mode: Literal["short", "detailed"] = "detailed"
 
 class AskResponse(BaseModel):
     answer: str
     processing_time_sec: float
+    mode: str
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "service": "StudentTasker AI Backend"}
+    return {"status": "ok"}
 
 @app.post("/ask-gemini", response_model=AskResponse)
 def ask_gemini(request: AskRequest):
     clean_prompt = request.prompt.strip()
-    if not clean_prompt:
-        raise HTTPException(status_code=400, detail="апит не може бути порожнім")
+    if len(clean_prompt) < 2:
+        raise HTTPException(status_code=400, detail="Запит занадто короткий.")
 
-    if not API_KEY:
-        raise HTTPException(status_code=500, detail="AI-сервіс не налаштований на сервері")
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="GEMINI_API_KEY не налаштовано на сервері.")
 
-    start_time = time.time()
-    try:
-        client = genai.Client(api_key=API_KEY)
-        system_instruction = (
-            "Ти — корисний навчальний асистент у мобільному додатку StudentTasker. "
-            "ідповідай українською мовою чітко, структуровано (списком кроків) і по суті."
+    if request.mode == "short":
+        style_instruction = (
+            "Дай максимально стислу, чітку відповідь українською мовою: "
+            "лише головна суть у 3–5 коротких пунктах або до 4 речень без зайвих вступів."
         )
+    else:
+        style_instruction = (
+            "Дай розгорнуту, структуровану покрокову відповідь українською мовою "
+            "з поясненнями та прикладами."
+        )
+
+    full_prompt = (
+        f"Ти освітній асистент StudentTasker для студента університету. "
+        f"{style_instruction}\n\nЗапит студента: {clean_prompt}"
+    )
+
+    start_time = time.perf_counter()
+    try:
+        client = genai.Client(api_key=api_key)
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
-            contents=f"{system_instruction}\n\nапит студента: {clean_prompt}",
+            contents=full_prompt,
         )
-        
-        if not response.text:
-            raise HTTPException(status_code=502, detail="AI повернув порожню відповідь")
-
-        elapsed = round(time.time() - start_time, 2)
-        return AskResponse(answer=response.text, processing_time_sec=elapsed)
-
-    except HTTPException:
-        raise
+        answer_text = response.text or "Не вдалося сформувати відповідь."
     except Exception as e:
-        print("GEMINI ERROR:", repr(e))
-        raise HTTPException(status_code=502, detail="омилка при зверненні до AI-сервісу.")
+        raise HTTPException(status_code=502, detail=f"Помилка зовнішнього AI-сервісу: {str(e)}")
+
+    elapsed = round(time.perf_counter() - start_time, 2)
+    return AskResponse(answer=answer_text, processing_time_sec=elapsed, mode=request.mode)
