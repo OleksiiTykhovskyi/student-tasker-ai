@@ -1,5 +1,5 @@
-# ідомі обмеження та технічний борг
+# Known Limitations & Technical Debt
 
-1. **Синхронний виклик Gemini SDK:** RealGeminiProvider.generate() виконує синхронний запит до Google GenAI API; при високому навантаженні варто перейти на асинхронний клієнт (client.aio) і додати жорсткий мережевий таймаут на рівні HTTP-транспорту.
-2. **Stateless Fallback:** FallbackAIProvider повертає статичну резервну відповідь при збої основного API; у наступних версіях доцільно підключити кешування попередніх відповідей.
-3. **ідсутність автентифікації клієнта:** POST /ask-gemini відкритий для локального середовища розробки (127.0.0.1:8000) без JWT-авторизації.
+1. **Synchronous Gemini SDK Call:** RealGeminiProvider.generate() calls Google GenAI synchronously; migrating to client.aio with explicit transport timeouts is recommended for high concurrency.
+2. **Static Fallback Content:** FallbackAIProvider returns a static safe response when the primary provider fails; integrating cached responses would improve offline usefulness.
+3. **Local Development Auth:** POST /ask-gemini has no JWT/API token authentication because it targets local emulator development (127.0.0.1:8000).

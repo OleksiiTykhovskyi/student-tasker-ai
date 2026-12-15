@@ -1,14 +1,14 @@
-# Тестування (StudentTasker AI)
+# Testing Strategy (StudentTasker AI)
 
-## втоматизовані тести Backend (абораторна робота 5)
-Тести розташовані у ackend/tests/test_assistant.py та запускаються командою python -m pytest -v без мережевих викликів до Google Gemini API:
-1. 	est_1_service_uses_mock_provider_and_builds_short_prompt — перевірка ін'єкції MockAIProvider у AssistantService та генерації промпту для режиму short.
-2. 	est_2_service_builds_detailed_prompt_for_detailed_mode — перевірка побудови розгорнутого промпту для режиму detailed.
-3. 	est_3_service_raises_domain_validation_error_for_whitespace_prompt — перевірка генерації доменної помилки ValidationError для пробільного рядка без виклику AI-провайдера.
-4. 	est_4_service_propagates_controlled_ai_provider_error — перевірка контрольованого прокидання AIProviderError при збої провайдера.
-5. 	est_5_fallback_provider_recovers_when_primary_provider_fails — перевірка контрольного розширення FallbackAIProvider при відмові основного провайдера.
-6. 	est_6_http_endpoint_works_via_di_override_without_real_network — перевірка HTTP-ендпоїнту POST /ask-gemini через TestClient і перевизначення залежності pp.dependency_overrides.
+## Automated Backend Tests (Lab 5)
+Located in ackend/tests/test_assistant.py and executed via python -m pytest -v with zero network calls:
+1. 	est_1_service_uses_mock_provider_and_builds_short_prompt — verifies MockAIProvider injection and prompt formatting for short mode.
+2. 	est_2_service_builds_detailed_prompt_for_detailed_mode — verifies prompt formatting for detailed mode.
+3. 	est_3_service_raises_domain_validation_error_for_whitespace_prompt — verifies ValidationError is raised on whitespace-only input without calling the provider.
+4. 	est_4_service_propagates_controlled_ai_provider_error — verifies controlled propagation of AIProviderError on provider failure.
+5. 	est_5_fallback_provider_recovers_when_primary_provider_fails — verifies FallbackAIProvider recovery when the primary provider fails.
+6. 	est_6_http_endpoint_works_via_di_override_without_real_network — verifies POST /ask-gemini via TestClient and pp.dependency_overrides.
 
-## еревірка наскрізного сценарію на емуляторі
-- спішний запит (mobile -> FastAPI -> RealGeminiProvider) повертає відповідь у заданому режимі та зберігає запис у локальну  Room.
-- ри недоступності backend або некоректному вводі клієнт відображає контрольоване повідомлення про помилку без збереження невалідного запису в локальну історію.
+## End-to-End Emulator Verification
+- Success path (mobile -> FastAPI -> RealGeminiProvider) returns a formatted answer and persists the record in Room.
+- Failure path (stopped backend or invalid input) displays a controlled UI error state without corrupting local Room history.
