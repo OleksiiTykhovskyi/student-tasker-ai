@@ -18,12 +18,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,9 +54,18 @@ interface StudentTaskerApi {
 object RetrofitClient {
     private const val BASE_URL = "http://127.0.0.1:8000/"
 
+    private val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
     val api: StudentTaskerApi by lazy {
         Retrofit.Builder()
             .baseUrl(BASE_URL)
+            .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(StudentTaskerApi::class.java)
@@ -103,6 +115,7 @@ fun ChatWithGeminiScreen() {
     }
 
     fun sendRequest() {
+        if (isLoading) return
         val trimmedPrompt = promptText.trim()
         val trimmedContext = contextMaterialText.trim()
 
@@ -113,6 +126,11 @@ fun ChatWithGeminiScreen() {
         }
         if (useContextOnly && trimmedContext.isEmpty()) {
             errorMessage = "Додайте текст конспекту або вимкніть режим відповіді за матеріалом"
+            responseData = null
+            return
+        }
+        if (useContextOnly && trimmedContext.length > 6000) {
+            errorMessage = "Обсяг конспекту перевищує 6000 символів (зараз: ${trimmedContext.length}). Скоротіть текст."
             responseData = null
             return
         }
@@ -153,14 +171,17 @@ fun ChatWithGeminiScreen() {
                         contextSummary = if (payloadContext != null) buildSummary(payloadContext, 80) else ""
                     )
                 )
+            } catch (e: SocketTimeoutException) {
+                errorMessage = "Перевищено час очікування відповіді сервера. Спробуйте повторити запит."
+                responseData = null
             } catch (e: IOException) {
-                errorMessage = "Сервер недоступний. Перевірте, чи запущений backend."
+                errorMessage = "Немає з'єднання з сервером. Перевірте мережу та запуск backend."
                 responseData = null
             } catch (e: HttpException) {
-                errorMessage = "Помилка сервера (HTTP ${e.code()}). Перевірте коректність запиту."
+                errorMessage = "Сервер повернув помилку (${e.code()}). Перевірте введені дані та спробуйте ще раз."
                 responseData = null
             } catch (e: Exception) {
-                errorMessage = "Неочікувана помилка: ${e.localizedMessage ?: "невідома помилка"}"
+                errorMessage = "Не вдалося обробити запит. Спробуйте повторити пізніше."
                 responseData = null
             } finally {
                 isLoading = false
@@ -356,6 +377,16 @@ fun ChatWithGeminiScreen() {
                         fontSize = 15.sp,
                         lineHeight = 22.sp
                     )
+                    TextButton(
+                        onClick = {
+                            promptText = ""
+                            responseData = null
+                            errorMessage = null
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                    ) {
+                        Text("Новий запит", color = Color(0xFF29B6F6), fontSize = 13.sp)
+                    }
                 }
             }
         }
