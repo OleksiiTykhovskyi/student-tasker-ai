@@ -1,7 +1,7 @@
-# System Architecture (StudentTasker AI)
+# рхітектура системи (StudentTasker AI)
 
-## High-Level Flow
-\\	ext
+## агальна схема взаємодії
+```text
 Android UI (Jetpack Compose)
    |-- Local Storage: Jetpack Room (HistoryDatabase.kt -> SQLite)
    +-- Remote API: Retrofit -> FastAPI Router (api/routes.py)
@@ -15,13 +15,13 @@ Android UI (Jetpack Compose)
            RealGeminiProvider             MockAIProvider
           (Google Gemini SDK)          (Offline / Unit Tests)
                      ^
-                     | (post-refactoring extension wrapper)
+                     | (обгортка контрольного розширення)
              FallbackAIProvider
-\
-## Backend Layer Responsibilities (Variant B)
-1. **API Layer (pi/):** receives HTTP requests (
-outes.py), validates payloads with Pydantic (schemas.py), wires dependencies via Depends (dependencies.py), and maps domain errors to HTTP status codes (error_handlers.py).
-2. **Application Service (services/assistant_service.py):** encapsulates the use case — input trimming, prompt construction for short and detailed modes, calling AIProvider, and timing execution.
-3. **Domain Layer (domain/):** defines framework-agnostic models (AskCommand, AssistantReply), the AIProvider Protocol, and typed errors (ValidationError, ConfigurationError, AIProviderError).
-4. **Infrastructure Layer (infrastructure/providers.py):** isolates Google Gemini SDK (RealGeminiProvider), provides offline deterministic behavior (MockAIProvider), and adds resilient recovery (FallbackAIProvider).
-5. **Core Configuration (core/config.py):** centralizes environment settings (GEMINI_API_KEY, GEMINI_MODEL, AI_PROVIDER_MODE, AI_ENABLE_FALLBACK).
+```
+
+## озподіл відповідальності в Backend (аріант )
+1. **API Layer (`api/`):** приймає HTTP-запити (`routes.py`), валідує JSON через Pydantic (`schemas.py`), впроваджує залежності через `Depends` (`dependencies.py`) та централізовано перетворює доменні винятки на HTTP-статуси (`error_handlers.py`).
+2. **Application Service (`services/assistant_service.py`):** інкапсує прикладний сценарій — очищення запиту, побудову системного промпту для режимів `short` і `detailed`, виклик абстракції `AIProvider` та вимірювання часу обробки.
+3. **Domain Layer (`domain/`):** містить незалежні від фреймворку моделі (`AskCommand`, `AssistantReply`), інтерфейс `AIProvider` (`Protocol`) та типізовані помилки (`ValidationError`, `ConfigurationError`, `AIProviderError`).
+4. **Infrastructure Layer (`infrastructure/providers.py`):** ізолює роботу із зовнішнім Google Gemini SDK (`RealGeminiProvider`), надає офлайн-реалізацію (`MockAIProvider`) та резервну обгортку (`FallbackAIProvider`).
+5. **Core Configuration (`core/config.py`):** єдина точка зчитування змінних середовища (`GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_PROVIDER_MODE`, `AI_ENABLE_FALLBACK`).

@@ -1,9 +1,9 @@
-# Architecture Decision Records (ADR)
+# рхітектурні рішення (ADR)
 
-## ADR-001: Local Persistence with Jetpack Room (Lab 4)
-Adopted Jetpack Room (SQLite) on Android to persist study query history across app restarts.
+## ADR-001: окальне сховище Jetpack Room у Mobile (аба 4)
+ля збереження історії запитів на пристрої обрано Jetpack Room (SQLite) замість тимчасового списку в пам'яті.
 
-## ADR-002: AIProvider Abstraction & Dependency Injection in FastAPI (Lab 5, Variant B)
-- **Context:** The initial ackend/main.py mixed HTTP routing, prompt formatting, .env reading, google.genai.Client instantiation, and HTTPException handling.
-- **Decision:** Isolated the external AI SDK behind AIProvider (Protocol) in infrastructure/providers.py, moved business logic into AssistantService, and wired dependencies via FastAPI Depends.
-- **Consequences:** Business logic and HTTP endpoints are tested in ~1.5s via MockAIProvider without API quota usage, and FallbackAIProvider was added without modifying service or router code.
+## ADR-002: иділення AIProvider за Protocol та Dependency Injection у FastAPI (аба 5, аріант )
+- **роблема:** монолітний `backend/main.py` поєднував HTTP-роутинг, формування промпту, зчитування `.env`, виклик `google.genai.Client` та обробку помилок.
+- **ішення:** зовнішній AI SDK ізольовано за контрактом `AIProvider` (`Protocol`) у `infrastructure/providers.py`, прикладну логіку перенесено в `AssistantService`, а зв'язування реалізовано через `FastAPI Depends`.
+- **аслідки:** бізнес-логіка та HTTP-шар тестуються за ~1.5 с через `MockAIProvider` без витрати токенів API; додано `FallbackAIProvider` без зміни коду сервісу чи роутера.
