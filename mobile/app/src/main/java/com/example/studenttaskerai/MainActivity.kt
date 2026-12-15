@@ -30,13 +30,17 @@ import java.util.Locale
 
 data class AskRequest(
     val prompt: String,
-    val mode: String = "detailed"
+    val mode: String = "detailed",
+    val context_material: String? = null
 )
 
 data class AskResponse(
     val answer: String,
-    val processing_time_sec: Double,
-    val mode: String? = null
+    val mode: String,
+    val response_time_sec: Double,
+    val provider: String,
+    val used_context: Boolean = false,
+    val context_status: String = "not_provided"
 )
 
 interface StudentTaskerApi {
@@ -79,6 +83,8 @@ fun ChatWithGeminiScreen() {
     val historyList by dao.getAllHistory().collectAsState(initial = emptyList())
 
     var promptText by remember { mutableStateOf("") }
+    var contextMaterialText by remember { mutableStateOf("") }
+    var useContextOnly by remember { mutableStateOf(false) }
     var selectedMode by remember { mutableStateOf("detailed") }
     var isLoading by remember { mutableStateOf(false) }
     var responseData by remember { mutableStateOf<AskResponse?>(null) }
@@ -97,35 +103,54 @@ fun ChatWithGeminiScreen() {
     }
 
     fun sendRequest() {
-        val trimmed = promptText.trim()
-        if (trimmed.isEmpty()) {
+        val trimmedPrompt = promptText.trim()
+        val trimmedContext = contextMaterialText.trim()
+
+        if (trimmedPrompt.isEmpty()) {
             errorMessage = "Введіть текст запиту перед надсиланням"
             responseData = null
             return
         }
+        if (useContextOnly && trimmedContext.isEmpty()) {
+            errorMessage = "Додайте текст конспекту або вимкніть режим відповіді за матеріалом"
+            responseData = null
+            return
+        }
+
+        val payloadContext = if (useContextOnly && trimmedContext.isNotEmpty()) trimmedContext else null
 
         coroutineScope.launch {
             isLoading = true
             errorMessage = null
             try {
                 val res = RetrofitClient.api.askGemini(
-                    AskRequest(prompt = trimmed, mode = selectedMode)
+                    AskRequest(
+                        prompt = trimmedPrompt,
+                        mode = selectedMode,
+                        context_material = payloadContext
+                    )
                 )
                 responseData = res
 
-                val actualMode = res.mode ?: selectedMode
                 val nowFormatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                     .format(Date())
+                val statusLabel = when (res.context_status) {
+                    "used" -> "за конспектом"
+                    "not_found_in_context" -> "не знайдено в матеріалі"
+                    else -> "готово"
+                }
 
                 dao.insertRecord(
                     HistoryEntity(
                         createdAt = nowFormatted,
-                        mode = actualMode,
-                        inputSummary = buildSummary(trimmed, 60),
-                        fullPrompt = trimmed,
+                        mode = res.mode,
+                        inputSummary = buildSummary(trimmedPrompt, 60),
+                        fullPrompt = trimmedPrompt,
                         resultSummary = buildSummary(res.answer, 95),
                         fullAnswer = res.answer,
-                        status = "готово"
+                        status = statusLabel,
+                        usedContext = res.used_context,
+                        contextSummary = if (payloadContext != null) buildSummary(payloadContext, 80) else ""
                     )
                 )
             } catch (e: IOException) {
@@ -148,10 +173,10 @@ fun ChatWithGeminiScreen() {
             .fillMaxSize()
             .padding(20.dp)
             .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Chat with Gemini",
+            text = "StudentTasker AI",
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White
@@ -161,9 +186,76 @@ fun ChatWithGeminiScreen() {
             value = promptText,
             onValueChange = { promptText = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Your request") },
+            label = { Text("Навчальний запит") },
+            placeholder = { Text("Наприклад: Поясни основні принципи з мого конспекту") },
             enabled = !isLoading
         )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2027))
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Власний конспект / нотатки",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF29B6F6)
+                    )
+                    if (contextMaterialText.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                contextMaterialText = ""
+                                useContextOnly = false
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Очистити", fontSize = 12.sp, color = Color(0xFFFF8A80))
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = contextMaterialText,
+                    onValueChange = {
+                        contextMaterialText = it
+                        if (it.trim().isNotEmpty() && !useContextOnly) {
+                            useContextOnly = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 90.dp, max = 160.dp),
+                    placeholder = { Text("Вставте фрагмент лекції або навчальних нотаток...") },
+                    enabled = !isLoading
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Відповідати з опорою на конспект",
+                        fontSize = 13.sp,
+                        color = Color(0xFFE0E0E0)
+                    )
+                    Switch(
+                        checked = useContextOnly,
+                        onCheckedChange = { useContextOnly = it },
+                        enabled = !isLoading
+                    )
+                }
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -194,7 +286,7 @@ fun ChatWithGeminiScreen() {
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29B6F6))
         ) {
             Text(
-                text = if (isLoading) "LOADING..." else "ASK",
+                text = if (isLoading) "ОБРОБКА..." else "НАДІСЛАТИ ЗАПИТ",
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
@@ -204,7 +296,7 @@ fun ChatWithGeminiScreen() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 24.dp),
+                    .padding(vertical = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = Color(0xFF29B6F6))
@@ -228,6 +320,17 @@ fun ChatWithGeminiScreen() {
 
         responseData?.let { data ->
             val modeLabel = if (data.mode == "short") "Коротко" else "Детально"
+            val contextBadgeText = when (data.context_status) {
+                "used" -> "Джерело: власний навчальний матеріал"
+                "not_found_in_context" -> "Увага: у наданому матеріалі відповідь відсутня"
+                else -> "Джерело: загальні знання AI"
+            }
+            val badgeColor = when (data.context_status) {
+                "used" -> Color(0xFF66BB6A)
+                "not_found_in_context" -> Color(0xFFFFB74D)
+                else -> Color(0xFF29B6F6)
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E242B))
@@ -237,9 +340,15 @@ fun ChatWithGeminiScreen() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Режим: $modeLabel • Час обробки: ${data.processing_time_sec} с",
-                        color = Color(0xFF29B6F6),
+                        text = contextBadgeText,
+                        color = badgeColor,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
+                    )
+                    Text(
+                        text = "Режим: $modeLabel • Час: ${data.response_time_sec} с • ${data.provider}",
+                        color = Color(0xFF90A4AE),
+                        fontSize = 12.sp
                     )
                     Text(
                         text = data.answer,
@@ -303,7 +412,7 @@ fun ChatWithGeminiScreen() {
                             Text(
                                 text = "#${item.id} • ${item.createdAt} • ${item.status}",
                                 fontSize = 12.sp,
-                                color = Color(0xFF29B6F6),
+                                color = if (item.usedContext) Color(0xFF66BB6A) else Color(0xFF29B6F6),
                                 fontWeight = FontWeight.SemiBold
                             )
                             TextButton(
@@ -325,6 +434,15 @@ fun ChatWithGeminiScreen() {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (item.contextSummary.isNotEmpty()) {
+                            Text(
+                                text = "Конспект: ${item.contextSummary}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF81C784),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = item.resultSummary,
@@ -366,6 +484,13 @@ fun ChatWithGeminiScreen() {
                         fontSize = 12.sp,
                         color = Color(0xFF29B6F6)
                     )
+                    if (record.contextSummary.isNotEmpty()) {
+                        Text(
+                            text = "Контекст: ${record.contextSummary}",
+                            fontSize = 12.sp,
+                            color = Color(0xFF66BB6A)
+                        )
+                    }
                     Text(
                         text = "Запит:",
                         fontWeight = FontWeight.Bold,

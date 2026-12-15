@@ -20,7 +20,9 @@ data class HistoryEntity(
     val fullPrompt: String,
     val resultSummary: String,
     val fullAnswer: String,
-    val status: String = "готово"
+    val status: String = "готово",
+    val usedContext: Boolean = false,
+    val contextSummary: String = ""
 )
 
 @Dao
@@ -38,7 +40,7 @@ interface HistoryDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [HistoryEntity::class], version = 1, exportSchema = false)
+@Database(entities = [HistoryEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 
@@ -52,7 +54,9 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "student_tasker_history.db"
-                ).build()
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
                 INSTANCE = instance
                 instance
             }

@@ -1,18 +1,22 @@
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Optional
 
 ResponseMode = Literal["short", "detailed"]
+ContextStatus = Literal["not_provided", "used", "not_found_in_context"]
 
 
 @dataclass(frozen=True)
 class AskCommand:
     prompt: str
-    mode: ResponseMode = "detailed"
+    mode: ResponseMode = "short"
+    context_material: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class AssistantReply:
     answer: str
-    processing_time_sec: float
     mode: ResponseMode
-    provider_used: str = "real"
+    response_time_sec: float
+    provider: str
+    used_context: bool = False
+    context_status: ContextStatus = "not_provided"

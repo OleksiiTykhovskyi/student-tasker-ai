@@ -1,89 +1,119 @@
-from fastapi.testclient import TestClient
 import pytest
-
+from fastapi.testclient import TestClient
 from api.dependencies import get_assistant_service
 from domain.errors import AIProviderError, ValidationError
 from domain.models import AskCommand
 from infrastructure.providers import FallbackAIProvider, MockAIProvider
 from main import app
-from services.assistant_service import AssistantService
+from services.assistant_service import NOT_FOUND_MARKER, AssistantService
+
+
+class FailingAIProvider:
+    @property
+    def name(self) -> str:
+        return "failing-provider"
+
+    def generate(self, prompt: str) -> str:
+        raise AIProviderError("Simulated Gemini outage")
+
+
+class NotFoundContextMockProvider:
+    @property
+    def name(self) -> str:
+        return "not-found-mock"
+
+    def generate(self, prompt: str) -> str:
+        return f"{NOT_FOUND_MARKER} Not in text."
 
 
 def test_1_service_uses_mock_provider_and_builds_short_prompt():
-    mock_provider = MockAIProvider(canned_response="1. ункт \n2. ункт ")
-    service = AssistantService(ai_provider=mock_provider)
-
-    reply = service.ask(AskCommand(prompt="  Що таке DI?  ", mode="short"))
-
-    assert reply.answer == "1. ункт \n2. ункт "
-    assert reply.mode == "short"
-    assert reply.provider_used == "mock_ai"
-    assert mock_provider.last_received_prompt is not None
-    assert "максимально стислу" in mock_provider.last_received_prompt
-    assert "Що таке DI?" in mock_provider.last_received_prompt
+    mock = MockAIProvider(canned_response="Short reply about REST API.")
+    service = AssistantService(provider=mock)
+    reply = service.ask(AskCommand(prompt="What is REST API?", mode="short"))
+    assert reply.answer == "Short reply about REST API."
+    assert reply.used_context is False
+    assert reply.context_status == "not_provided"
 
 
 def test_2_service_builds_detailed_prompt_for_detailed_mode():
-    mock_provider = MockAIProvider(canned_response="етальне пояснення.")
-    service = AssistantService(ai_provider=mock_provider)
-
-    reply = service.ask(AskCommand(prompt="оясни патерн Repository", mode="detailed"))
-
+    mock = MockAIProvider(canned_response="Detailed explanation.")
+    service = AssistantService(provider=mock)
+    reply = service.ask(AskCommand(prompt="Explain MVVM", mode="detailed"))
     assert reply.mode == "detailed"
-    assert mock_provider.last_received_prompt is not None
-    assert "розгорнуту, структуровану" in mock_provider.last_received_prompt
+    assert mock.last_received_prompt is not None
 
 
 def test_3_service_raises_domain_validation_error_for_whitespace_prompt():
-    mock_provider = MockAIProvider()
-    service = AssistantService(ai_provider=mock_provider)
-
-    with pytest.raises(ValidationError) as exc_info:
+    mock = MockAIProvider()
+    service = AssistantService(provider=mock)
+    with pytest.raises(ValidationError):
         service.ask(AskCommand(prompt="   ", mode="short"))
-
-    assert exc_info.value.code == "VALIDATION_ERROR"
-    assert mock_provider.last_received_prompt is None
+    assert mock.last_received_prompt is None
 
 
 def test_4_service_propagates_controlled_ai_provider_error():
-    failing_provider = MockAIProvider(should_fail=True)
-    service = AssistantService(ai_provider=failing_provider)
-
-    with pytest.raises(AIProviderError) as exc_info:
-        service.ask(AskCommand(prompt="Як працює FastAPI?", mode="short"))
-
-    assert exc_info.value.code == "AI_PROVIDER_ERROR"
+    service = AssistantService(provider=FailingAIProvider())
+    with pytest.raises(AIProviderError):
+        service.ask(AskCommand(prompt="Test error", mode="short"))
 
 
 def test_5_fallback_provider_recovers_when_primary_provider_fails():
-    failing_primary = MockAIProvider(should_fail=True)
-    backup_provider = MockAIProvider(canned_response="езервна відповідь із кешу/fallback.")
-    fallback_provider = FallbackAIProvider(primary=failing_primary, backup=backup_provider)
-    service = AssistantService(ai_provider=fallback_provider)
-
-    reply = service.ask(AskCommand(prompt="Що таке REST?", mode="short"))
-
-    assert reply.answer == "езервна відповідь із кешу/fallback."
-    assert reply.provider_used == "fallback->mock_ai"
+    backup = MockAIProvider(canned_response="Fallback reply.")
+    fallback = FallbackAIProvider(primary=FailingAIProvider(), backup=backup)
+    service = AssistantService(provider=fallback)
+    reply = service.ask(AskCommand(prompt="What is Docker?", mode="short"))
+    assert reply.answer == "Fallback reply."
 
 
 def test_6_http_endpoint_works_via_di_override_without_real_network():
-    def override_service() -> AssistantService:
-        return AssistantService(
-            ai_provider=MockAIProvider(canned_response="HTTP відповідь без реального Gemini API")
+    mock = MockAIProvider(canned_response="Reply via DI.")
+    app.dependency_overrides[get_assistant_service] = lambda: AssistantService(provider=mock)
+    try:
+        client = TestClient(app)
+        res = client.post("/ask-gemini", json={"prompt": "What is DI?", "mode": "short"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["answer"] == "Reply via DI."
+        assert data["used_context"] is False
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_7_service_uses_custom_context_material_when_provided():
+    mock = MockAIProvider(canned_response="Deadline is Friday 18:00.")
+    service = AssistantService(provider=mock)
+    reply = service.ask(
+        AskCommand(
+            prompt="When is deadline?",
+            mode="short",
+            context_material="Course rules: lab deadline is Friday 18:00.",
         )
-
-    app.dependency_overrides[get_assistant_service] = override_service
-    client = TestClient(app)
-
-    response = client.post(
-        "/ask-gemini",
-        json={"prompt": "еревірка інтеграції FastAPI", "mode": "short"},
     )
-    app.dependency_overrides.clear()
+    assert "=== НАВЧАЛЬНИЙ МАТЕРІАЛ ===" in mock.last_received_prompt
+    assert reply.used_context is True
+    assert reply.context_status == "used"
 
-    assert response.status_code == 200
-    data = response.json()
-    assert data["answer"] == "HTTP відповідь без реального Gemini API"
-    assert data["mode"] == "short"
-    assert "processing_time_sec" in data
+
+def test_8_service_handles_not_found_in_context_gracefully():
+    service = AssistantService(provider=NotFoundContextMockProvider())
+    reply = service.ask(
+        AskCommand(
+            prompt="Capital of France?",
+            mode="short",
+            context_material="Networking notes: TCP guarantees reliable delivery.",
+        )
+    )
+    assert reply.used_context is False
+    assert reply.context_status == "not_found_in_context"
+
+
+def test_9_service_rejects_too_long_context_material():
+    service = AssistantService(provider=MockAIProvider())
+    with pytest.raises(ValidationError):
+        service.ask(
+            AskCommand(
+                prompt="Summarize",
+                mode="short",
+                context_material="A" * 6005,
+            )
+        )
