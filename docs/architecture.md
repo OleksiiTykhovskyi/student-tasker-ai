@@ -1,23 +1,27 @@
-# Архітектура системи (Architecture)
+# рхітектура системи (StudentTasker AI)
 
-## Компоненти системи
-1. Mobile Client (mobile/):
-   - Мова та UI: Kotlin, Jetpack Compose (ChatWithGeminiScreen у MainActivity.kt).
-   - Мережевий шар: Retrofit 2 + GsonConverterFactory + Kotlin Coroutines (StudentTaskerApi, RetrofitClient).
-   - Конфігурація мережі: дозвіл INTERNET та usesCleartextTraffic="true" в AndroidManifest.xml; базова адреса http://127.0.0.1:8000/.
-2. Backend Server (backend/):
-   - Фреймворк: Python, FastAPI, Uvicorn (backend/main.py).
-   - Валідація: Pydantic-моделі AskRequest та AskResponse.
-3. AI Component:
-   - Провайдер: Google Gemini API через офіційний SDK google-genai.
-   - Модель: gemini-3.5-flash-lite.
-
-## Потік даних (Data Flow)
-Користувач (ввід тексту + вибір режиму) -> Jetpack Compose UI (валідація) -> Retrofit POST /ask-gemini (JSON) -> FastAPI + Pydantic -> Google Gemini API -> FastAPI (формування JSON з часом обробки) -> Retrofit (парсинг AskResponse) -> Відображення картки відповіді в UI.
-## Локальне сховище даних (Room Database)
-- **Шар даних (`HistoryDatabase.kt`):** відокремлений від UI-компонентів Compose.
-- **Компоненти:**
-  - `HistoryEntity` — таблиця `request_history` у локальній базі `student_tasker_history.db`.
-  - `HistoryDao` — інтерфейс доступу до даних (`getAllHistory(): Flow<List<HistoryEntity>>`, `insertRecord()`, `deleteById()`, `clearAll()`).
-  - `AppDatabase` — Singleton-екземпляр `RoomDatabase`.
-- **Потік даних:** після успішної відповіді `POST /ask-gemini` клієнт формує скорочення (`inputSummary`, `resultSummary`) та зберігає запис зі статусом `"готово"`. Дані автоматично оновлюються в інтерфейсі через реактивний потік `Flow` + `collectAsState()`.
+## агальна схема взаємодії
+\\	ext
+Android UI (Jetpack Compose)
+   ├── Local Storage: Jetpack Room (HistoryDatabase.kt -> SQLite)
+   └── Remote API: Retrofit -> FastAPI Router (api/routes.py)
+                                    │ (Depends DI)
+                                    ▼
+                             AssistantService (services/assistant_service.py)
+                                    │ (Protocol AIProvider)
+                                    ▼
+                     ┌──────────────┴──────────────┐
+                     ▼                             ▼
+           RealGeminiProvider             MockAIProvider
+          (Google Gemini SDK)          (Offline / Unit Tests)
+                     ▲
+                     │ (обгортка контрольного розширення)
+             FallbackAIProvider
+\
+## озподіл відповідальності в Backend (аріант )
+1. **API Layer (pi/):** приймає HTTP-запити (
+outes.py), валідує JSON через Pydantic (schemas.py), впроваджує залежності через Depends (dependencies.py) та централізовано перетворює доменні винятки на HTTP-статуси (error_handlers.py).
+2. **Application Service (services/assistant_service.py):** інкапсує прикладний сценарій — очищення запиту, побудову системного промпту для режимів short і detailed, виклик абстракції AIProvider та вимірювання часу обробки.
+3. **Domain Layer (domain/):** містить незалежні від фреймворку моделі (AskCommand, AssistantReply), інтерфейс AIProvider (Protocol) та типізовані помилки (ValidationError, ConfigurationError, AIProviderError).
+4. **Infrastructure Layer (infrastructure/providers.py):** ізолює роботу із зовнішнім Google Gemini SDK (RealGeminiProvider), надає офлайн-реалізацію (MockAIProvider) та резервну обгортку (FallbackAIProvider).
+5. **Core Configuration (core/config.py):** єдина точка зчитування змінних середовища (GEMINI_API_KEY, GEMINI_MODEL, AI_PROVIDER_MODE, AI_ENABLE_FALLBACK).

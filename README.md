@@ -1,36 +1,39 @@
 # StudentTasker AI
 
-Мобільний Android-застосунок у сфері освіти для планування навчальних завдань, дедлайнів та взаємодії з AI-асистентом.
+обільний застосунок на Android (Kotlin, Jetpack Compose, Room) з FastAPI backend та інтеграцією Google Gemini API для пояснення навчальних тем і планування підготовки до занять.
 
-## Основна ідея
-Застосунок допомагає студентам керувати навчальним навантаженням: користувач вводить навчальні запити у вбудованому AI-чаті («Chat with Gemini»), обирає режим деталізації відповіді («Коротко» або «Детально») та отримує структурований план підготовки до занять і лабораторних робіт.
+## рхітектурний варіант (абораторна робота 5)
+- **браний варіант:** аріант  — **FastAPI Backend Architecture** (ackend/).
+- **браний наскрізний сценарій:** обробка навчального запиту студента (POST /ask-gemini) з вибором режиму відповіді (short / detailed) та відображенням/збереженням результату в Android-клієнті.
+- **онтрольне розширення після рефакторингу:** FallbackAIProvider — резервний провайдер, який перехоплює AIProviderError при збої основного AI-сервісу та повертає контрольовану резервну відповідь.
 
-## Архітектура та стек технологій
-- Mobile: Android (Kotlin, Jetpack Compose, Retrofit 2)
-- Backend: Python, FastAPI, Pydantic, Uvicorn
-- AI Component: Google Gemini API (gemini-3.5-flash-lite через google-genai)
-- Knowledge Base: документація проєкту в директорії docs/ та правила агента в ai-instructions.md
+## Структура проєкту
+- ackend/ — FastAPI backend із шаруватою архітектурою:
+  - core/config.py — централізована конфігурація (Settings, вибір режиму 
+eal / mock, enable_fallback);
+  - domain/ — доменні моделі (AskCommand, AssistantReply), типізовані помилки (DomainError, ValidationError, ConfigurationError, AIProviderError) та контракт AIProvider (Protocol);
+  - infrastructure/providers.py — взаємозамінні реалізації RealGeminiProvider, MockAIProvider та FallbackAIProvider;
+  - services/assistant_service.py — прикладна бізнес-логіка формування промпту та обробки запиту;
+  - pi/ — Pydantic-схеми (schemas.py), DI через Depends (dependencies.py), централізований обробник помилок (error_handlers.py) та маршрути (
+outes.py);
+  - 	ests/test_assistant.py — 6 автоматизованих unit- та інтеграційних тестів на pytest без реального зовнішнього API.
+- mobile/ — Android-застосунок (Jetpack Compose + Retrofit + Jetpack Room SQLite).
+- docs/ — база знань проєкту (архітектура, вимоги, контракт API, тестування, відомі обмеження).
 
-## Запуск і перевірка проєкту
+## оманди запуску та тестування
 
-### 1. Запуск Backend
-У директорії backend/ виконати команду:
-    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-
-Перевірка стану сервера: відкрити http://127.0.0.1:8000/health або документацію Swagger UI за адресою http://127.0.0.1:8000/docs.
-
-### 2. Налаштування з'єднання з Android-емулятором
-Виконати проброс порту в терміналі:
-    adb reverse tcp:8000 tcp:8000
-
-### 3. Запуск Mobile Client
-Відкрити директорію mobile/ в Android Studio та запустити конфігурацію app на Android-емуляторі.
-
-## Статус проєкту
-- [x] Лабораторна робота №1: Налаштування середовища, вибір індустрії, концепція, діаграма архітектури та ініціалізація репозиторію.
-- [x] Лабораторна робота №2: Реалізація наскрізного MVP «Chat with Gemini» (Backend FastAPI + Mobile Kotlin/Compose + Gemini API).
-- [x] Лабораторна робота №3: Створення Knowledge Base (docs/), правил ai-instructions.md та додавання вибору режиму відповіді («Коротко» / «Детально»).
-## Локальне збереження історії (Лабораторна робота №4)
-- **Технологія:** Android Room (`2.7.2`) поверх локальної бази даних SQLite (`student_tasker_history.db`).
-- **Схема запису (`HistoryEntity`):** `id` (автоінкремент), `createdAt` (`yyyy-MM-dd HH:mm`), `mode` (`short` / `detailed`), `inputSummary`, `fullPrompt`, `resultSummary`, `fullAnswer`, `status` (`"готово"`).
-- **Поведінка:** у базу зберігаються лише успішно оброблені запити; список відображається у зворотному хронологічному порядку; доступний перегляд повних деталей запису та видалення запису або очищення всієї історії з підтвердженням.
+### 1. апуск backend (FastAPI)
+\\ash
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload
+\
+### 2. апуск автоматизованих тестів (без реального Gemini API)
+\\ash
+cd backend
+python -m pytest -v
+\
+### 3. ідключення Android-емулятора
+\\ash
+adb reverse tcp:8000 tcp:8000
+\
